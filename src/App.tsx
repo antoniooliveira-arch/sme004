@@ -9,10 +9,15 @@ import Relatorios from "./pages/Relatorios";
 import Sidebar, { type AppView } from "./components/Sidebar";
 import {
   authenticate,
-  DEFAULT_PASSWORD,
   getStoredUsers,
   resetUserPassword,
 } from "./services/auth";
+import {
+  addObservacao as dbAddObservacao,
+  loadObservacoes as dbLoadObservacoes,
+  loadRecords as dbLoadRecords,
+  saveRecord as dbSaveRecord,
+} from "./services/database";
 import type { AlunoFalta, Observacao } from "./types/aluno";
 import type { AuthUsers, SessionUser } from "./types/escola";
 
@@ -42,6 +47,21 @@ export default function App() {
   const [records, setRecords] = useState<AlunoFalta[]>(() => readStorage(RECORDS_KEY, []));
   const [observacoes, setObservacoes] = useState<Observacao[]>(() => readStorage(OBS_KEY, []));
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    Promise.all([dbLoadRecords(), dbLoadObservacoes()]).then(([dbRecords, dbObs]) => {
+      if (dbRecords.length > 0) {
+        setRecords(dbRecords);
+        writeStorage(RECORDS_KEY, dbRecords);
+      }
+      if (dbObs.length > 0) {
+        setObservacoes(dbObs);
+        writeStorage(OBS_KEY, dbObs);
+      }
+      setLoading(false);
+    });
+  }, []);
 
   useEffect(() => writeStorage(RECORDS_KEY, records), [records]);
   useEffect(() => writeStorage(OBS_KEY, observacoes), [observacoes]);
@@ -83,6 +103,7 @@ export default function App() {
   };
 
   const handleSaveRecord = (payload: AlunoFalta) => {
+    dbSaveRecord(payload);
     setRecords((current) => {
       const exists = current.some((record) => record.id === payload.id);
       if (exists) return current.map((record) => (record.id === payload.id ? payload : record));
@@ -99,17 +120,27 @@ export default function App() {
 
   const handleAddObservation = (alunoId: string, observacao: string) => {
     if (!session || session.role !== "admin" || !observacao.trim()) return;
-    setObservacoes((current) => [
-      {
-        id: crypto.randomUUID(),
-        aluno_id: alunoId,
-        observacao: observacao.trim(),
-        administrador: session.usuario,
-        created_at: new Date().toISOString(),
-      },
-      ...current,
-    ]);
+    const newObs: Observacao = {
+      id: crypto.randomUUID(),
+      aluno_id: alunoId,
+      observacao: observacao.trim(),
+      administrador: session.usuario,
+      created_at: new Date().toISOString(),
+    };
+    dbAddObservacao(newObs);
+    setObservacoes((current) => [newObs, ...current]);
   };
+
+  if (loading) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-[#f7f5ef]">
+        <div className="text-center">
+          <div className="mx-auto mb-4 h-10 w-10 animate-spin rounded-full border-4 border-emerald-600 border-t-transparent" />
+          <p className="text-slate-600">Carregando...</p>
+        </div>
+      </div>
+    );
+  }
 
   if (!session) {
     return <Login onLogin={handleLogin} />;
